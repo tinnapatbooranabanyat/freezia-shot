@@ -325,7 +325,7 @@ public sealed class HotkeyManager : IDisposable
             0x53 => true,                                   // S (spotlight), Ctrl+S, Ctrl+Shift+S
             0x54 or 0x45 => true,                           // T / E (tools), Ctrl+T (OCR), Ctrl+E (editor)
             0x56 or 0x42 or 0x48 or 0x4C or 0x41 or 0x52 or 0x4F or 0x4D or 0x4E or 0x55 => !ctrl, // V B H L A R O M N U
-            0x46 or 0x50 or 0x51 => !ctrl,                  // F, P, Q
+            0x46 or 0x50 or 0x51 or 0x49 => !ctrl,          // F, P, Q, I (eyedropper)
             _ => false,
         };
     }

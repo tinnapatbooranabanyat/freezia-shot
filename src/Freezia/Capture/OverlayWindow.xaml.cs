@@ -407,13 +407,13 @@ public partial class OverlayWindow : Window
 
         if (s.PickColorMode)
         {
-            HintText.Text = Strings.PickColorHint;
+            HintText.Text = s.PickColorHint ?? Strings.PickColorHint;
             BtnFull.Visibility = BtnAll.Visibility = Visibility.Collapsed;
         }
         else if (s.Editor != null && s.HasSelection)
         {
             // letters pick drawing tools now: F / A are buttons only
-            HintText.Text = s.IsCrossDpi ? Strings.OverlayCrossDpi : Strings.OverlayHintTools;
+            HintText.Text = s.Eyedropping ? Strings.PickerEyedropperHint : s.IsCrossDpi ? Strings.OverlayCrossDpi : Strings.OverlayHintTools;
             FullKey.Visibility = AllKey.Visibility = Visibility.Collapsed;
         }
         else

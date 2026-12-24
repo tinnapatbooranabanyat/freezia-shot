@@ -65,7 +65,7 @@ public sealed class CaptureSession
     public bool HasSelection => !Selection.IsEmpty;
     public DragMode Mode { get; private set; }
     public (int X, int Y) Cursor { get; private set; }
-    public bool ShowLoupe => PickColorMode || Mode is DragMode.Creating or DragMode.Resizing || (!HasSelection && Mode == DragMode.None);
+    public bool ShowLoupe => PickColorMode || Eyedropping || Mode is DragMode.Creating or DragMode.Resizing || (!HasSelection && Mode == DragMode.None);
 
     public MonitorInfo? LabelMonitor { get; private set; }
     public MonitorInfo? ActionMonitor { get; private set; }
@@ -75,6 +75,13 @@ public sealed class CaptureSession
 
     /// <summary>Screen color picker: no selection, the loupe follows the mouse, a click picks a color.</summary>
     public bool PickColorMode { get; init; }
+
+    /// <summary>Hint shown in <see cref="PickColorMode"/> (null = "click to copy the color").</summary>
+    public string? PickColorHint { get; init; }
+
+    /// <summary>The drawing tools' eyedropper is on: a click picks a pixel instead of touching the frame.</summary>
+    public bool Eyedropping => Editor?.IsEyedropping == true;
+    private bool _pickedByClick;
 
     /// <summary>Drawing tools on the overlay (settings: "show drawing tools on the capture screen").</summary>
     public bool ToolsEnabled { get; init; }
@@ -321,6 +328,16 @@ public sealed class CaptureSession
             Finish(CaptureOutcome.ColorPicked);
             return;
         }
+        if (Eyedropping)
+        {
+            _pickedByClick = true;
+            Editor!.PickColor(Shot.GetPixel(x - Shot.OriginX, y - Shot.OriginY));
+            RefreshAll();
+            return;
+        }
+        // the second half of a double-click on the picked pixel must not copy and close the capture
+        if (clickCount >= 2 && _pickedByClick) return;
+        _pickedByClick = false;
         Editor?.OnOverlayMouseDown();
 
         if (clickCount >= 2 && HasSelection && Selection.Contains(x, y))
@@ -418,6 +435,11 @@ public sealed class CaptureSession
     {
         if (_finished) return;
         if (Mode != DragMode.None) return;
+        if (Eyedropping)
+        {
+            Editor!.StopEyedropper();
+            return;
+        }
         if (HasSelection)
         {
             Selection = default;
@@ -468,7 +490,7 @@ public sealed class CaptureSession
 
     private void UpdateCursorShape(int x, int y)
     {
-        System.Windows.Input.Cursor c = HitHandle(x, y) switch
+        System.Windows.Input.Cursor c = Eyedropping ? Cursors.Cross : HitHandle(x, y) switch
         {
             SelectionHandle.NW or SelectionHandle.SE => Cursors.SizeNWSE,
             SelectionHandle.NE or SelectionHandle.SW => Cursors.SizeNESW,
@@ -595,6 +617,7 @@ public sealed class CaptureSession
             case 0x2E or 0x08: surf.DeleteSelected(); return;         // Delete / Backspace
             case 0x50: Finish(CaptureOutcome.Pin); return;            // P
             case 0x51: Finish(CaptureOutcome.Qr); return;             // Q
+            case 0x49: ed.ToggleEyedropper(); return;                 // I
         }
         if (arrow)
         {

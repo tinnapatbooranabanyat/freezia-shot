@@ -112,6 +112,7 @@ public sealed class CaptureEditor
         Surface.StateChanged += () => { if (!_closed) _session.RefreshAll(); };
         Surface.CommandsChanged += () => { if (!_closed && _session.Selection.Width > 0) _session.RefreshOverlays(); };
         Surface.TextEditingChanged += OnTextEditing;
+        _styles.EyedropperChanged += () => { if (!_closed) _session.RefreshAll(); };
     }
 
     // ================================================================ layout
@@ -124,9 +125,11 @@ public sealed class CaptureEditor
         if (_closed) return;
         var s = _session;
         bool idle = s.HasSelection && s.Mode == DragMode.None;
-        bool hostOn = idle && !s.IsCrossDpi && s.Selection.Width >= 2 && s.Selection.Height >= 2;
+        bool toolsOn = idle && !s.IsCrossDpi && s.Selection.Width >= 2 && s.Selection.Height >= 2;
+        // eyedropper: the overlays take the mouse and show the loupe, so any pixel of the screen can be picked
+        bool hostOn = toolsOn && !IsEyedropping;
         // RefreshAll runs on every mouse move: only re-place windows when something relevant changed
-        var key = (s.Selection, s.Mode, s.IsCrossDpi, Surface.Tool, Surface.Selected != null, Surface.IsEditingText);
+        var key = (s.Selection, s.Mode, s.IsCrossDpi, Surface.Tool, Surface.Selected != null, Surface.IsEditingText, IsEyedropping);
         if (Equals(key, _layoutKey)) return;
         _layoutKey = key;
 
@@ -152,7 +155,25 @@ public sealed class CaptureEditor
             _styles.CommitPicker();
             return;
         }
-        LayoutToolbars(hostOn);
+        LayoutToolbars(toolsOn);
+    }
+
+    // ================================================================ eyedropper
+
+    public bool IsEyedropping => _styles.IsEyedropperActive;
+
+    public void ToggleEyedropper()
+    {
+        if (!_session.IsCrossDpi) _styles.ToggleEyedropper();
+    }
+
+    public void StopEyedropper() => _styles.StopEyedropper();
+
+    /// <summary>The overlay was clicked while the eyedropper is on.</summary>
+    public void PickColor(Color c)
+    {
+        _layoutKey = null; // the overlay came to the front: re-raise our windows (and the picker) afterwards
+        _styles.PickColor(c);
     }
 
     private void LayoutToolbars(bool tools)
@@ -197,7 +218,8 @@ public sealed class CaptureEditor
         _toolsWindow.ShowAt(new PxRect(tx, ty, tw, th));
 
         // style: bottom-left of the selection, beside the actions (own row when they would overlap)
-        bool styleOn = Surface.Tool != EditorTool.None || Surface.Selected != null || Surface.IsEditingText;
+        bool styleOn = Surface.Tool != EditorTool.None || Surface.Selected != null || Surface.IsEditingText
+            || IsEyedropping || _styles.IsPickerOpen;
         if (!styleOn)
         {
             _styleWindow.HideBar();
@@ -238,6 +260,11 @@ public sealed class CaptureEditor
     /// <summary>Esc inside the editor (drawing in progress, selection, tool). False = nothing left to cancel.</summary>
     public bool Escape()
     {
+        if (IsEyedropping)
+        {
+            StopEyedropper();
+            return true;
+        }
         if (_styles.IsPickerOpen)
         {
             _styles.CancelPicker();
@@ -509,7 +536,7 @@ public sealed class CaptureEditor
             {
                 int x = (short)(lParam.ToInt64() & 0xFFFF), y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
                 // no tool, or on the frame handles: the overlay underneath moves / resizes the frame
-                if (_surface.Tool == EditorTool.None || _owner._session.IsOnHandle(x, y))
+                if (_surface.Tool == EditorTool.None || _owner.IsEyedropping || _owner._session.IsOnHandle(x, y))
                 {
                     handled = true;
                     return (IntPtr)HTTRANSPARENT;

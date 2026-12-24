@@ -108,6 +108,12 @@ public sealed class CaptureController
         var session = _session;
         _hotkeys.SetCaptureHandler(null);
         _session = null;
+        if (_colorPicked is { } picked)
+        {
+            _colorPicked = null;
+            picked(outcome == CaptureOutcome.ColorPicked && session != null ? session.PickedColor : null);
+            return;
+        }
         if (outcome == CaptureOutcome.ColorPicked && session != null)
         {
             CopyColor(session.PickedColor, session.PickedAsRgb);
@@ -255,9 +261,21 @@ public sealed class CaptureController
     public void Remember(BitmapSource image) => HistoryService.Add(image, _settings.Current);
 
     /// <summary>Freeze the screen and let the user click any pixel to copy its color.</summary>
-    public void PickColor()
+    public void PickColor() => PickColor(null);
+
+    private Action<System.Windows.Media.Color?>? _colorPicked;
+
+    /// <summary>
+    /// Same, but hand the color to <paramref name="picked"/> (null = cancelled) instead of copying it,
+    /// e.g. for the color picker in the settings.
+    /// </summary>
+    public void PickColor(Action<System.Windows.Media.Color?>? picked)
     {
-        if (IsBusy) return;
+        if (IsBusy)
+        {
+            picked?.Invoke(null);
+            return;
+        }
         PixelImage shot;
         try
         {
@@ -267,9 +285,15 @@ public sealed class CaptureController
         {
             Logger.Error("Capture failed", ex);
             ToastWindow.ShowToast(Strings.ToastCaptureFailed, ex.Message, error: true);
+            picked?.Invoke(null);
             return;
         }
-        var session = new CaptureSession(shot, Monitors.GetAll()) { PickColorMode = true };
+        _colorPicked = picked;
+        var session = new CaptureSession(shot, Monitors.GetAll())
+        {
+            PickColorMode = true,
+            PickColorHint = picked != null ? Strings.PickerEyedropperScreenHint : null,
+        };
         _session = session;
         session.Finished += OnSessionFinished;
         _hotkeys.SetCaptureHandler(session.HandleKey);

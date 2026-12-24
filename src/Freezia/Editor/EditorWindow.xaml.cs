@@ -249,7 +249,7 @@ public partial class EditorWindow : Window
     private void OnCanvasDown(object sender, MouseButtonEventArgs e)
     {
         var p = ImagePoint(e);
-        if (Surface.Tool == EditorTool.Crop && !Styles.IsPickerOpen)
+        if (Surface.Tool == EditorTool.Crop && !Styles.IsPickerOpen && !Styles.IsEyedropperActive)
         {
             Focus();
             Surface.CommitText();
@@ -466,6 +466,7 @@ public partial class EditorWindow : Window
                 else Surface.CancelStep();
                 break;
             case Key.C: SetTool(EditorTool.Crop); break;
+            case Key.I: Styles.ToggleEyedropper(); break;
             case Key.Enter when Surface.Tool == EditorTool.Crop && _cropRect != null: ApplyCrop(); break;
             case Key.Left or Key.Right or Key.Up or Key.Down when Surface.Selected != null:
                 Surface.NudgeSelected(key, shift ? 10 : 1);

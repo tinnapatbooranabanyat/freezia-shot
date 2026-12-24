@@ -101,7 +101,7 @@ public partial class ColorPicker : UserControl
         AlphaLabel.Text = Strings.PickerAlpha + " %";
         OkButton.Content = Strings.PickerOk;
         CancelButton.Content = Strings.PickerCancel;
-        EyedropperButton.ToolTip = Strings.PickerEyedropper;
+        EyedropperButton.ToolTip = _screenEyedropper ? Strings.PickerEyedropperScreen : Strings.PickerEyedropper;
         EyedropperHint.Text = Strings.PickerEyedropperHint;
         SaveColorButton.ToolTip = Strings.SaveCurrentColor;
         OldText.Text = Strings.PickerOld;
@@ -133,6 +133,18 @@ public partial class ColorPicker : UserControl
         }
     }
 
+    /// <summary>Settings: no image here, the eyedropper freezes the screen and picks from it.</summary>
+    public bool ScreenEyedropper
+    {
+        set
+        {
+            _screenEyedropper = value;
+            if (value) EyedropperButton.Visibility = Visibility.Visible;
+            ApplyLanguage();
+        }
+    }
+    private bool _screenEyedropper;
+
     private void OnSaveColorClick(object sender, RoutedEventArgs e) => SaveRequested?.Invoke(Color);
 
     public Color Color => ColorUtil.FromHsv(_h, _s, _v, _a);
@@ -156,6 +168,8 @@ public partial class ColorPicker : UserControl
     }
 
     public bool IsEyedropperActive => EyedropperButton.IsChecked == true;
+
+    public void StartEyedropper() => EyedropperButton.IsChecked = true;
 
     public void StopEyedropper() => EyedropperButton.IsChecked = false;
 

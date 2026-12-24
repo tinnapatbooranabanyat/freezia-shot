@@ -32,6 +32,8 @@ public partial class SettingsWindow : Window
         BuildAccentSwatches();
         AccentPicker.ShowAlpha = false;
         AccentPicker.ShowImageTools = false;
+        AccentPicker.ScreenEyedropper = true;
+        AccentPicker.EyedropperToggled += on => { if (on) PickFromScreen(); };
         // one color picker popup, shared by "custom accent" and "custom background"
         AccentPicker.ColorChanged += c => { if (_pickingBackground) PreviewCustomBackground(c); else PreviewAccent(c); };
         AccentPicker.Committed += c =>
@@ -421,6 +423,26 @@ public partial class SettingsWindow : Window
         };
         _customSwatch.Click += (_, _) => OpenAccentPicker();
         AccentPanel.Children.Add(_customSwatch);
+    }
+
+    /// <summary>
+    /// Eyedropper: freeze the screen, pick any pixel, then come back to the open color picker.
+    /// The popup is closed first (and given time to fade) so it is not in the way or in the picture.
+    /// </summary>
+    private async void PickFromScreen()
+    {
+        AccentPicker.StopEyedropper();
+        if (App.Current.Capture is not { } capture) return;
+        AccentPopup.IsOpen = false;
+        await System.Threading.Tasks.Task.Delay(250);
+        if (!IsLoaded) return;
+        capture.PickColor(c => Dispatcher.BeginInvoke(() =>
+        {
+            if (!IsLoaded) return;
+            Activate();
+            AccentPopup.IsOpen = true;
+            if (c is Color picked) AccentPicker.SetRgbKeepAlpha(picked);
+        }, System.Windows.Threading.DispatcherPriority.Input));
     }
 
     private void OpenAccentPicker()

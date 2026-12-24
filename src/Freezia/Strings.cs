@@ -156,6 +156,9 @@ public static class Strings
     public static string PickerNew => T("ใหม่", "New");
     public static string PickerAlpha => T("ความทึบ", "Opacity");
     public static string PickerEyedropper => T("ดูดสีจากภาพ", "Pick a color from the image");
+    public static string PickerEyedropperScreen => T("ดูดสีจากหน้าจอ", "Pick a color from the screen");
+    public static string PickerEyedropperScreenHint => T("คลิกที่สีที่ต้องการ • Esc = ยกเลิก", "Click the color you want • Esc = cancel");
+    public static string AddColor => T("เพิ่มสี", "Add a color");
     public static string PickerEyedropperHint => T("คลิกบนภาพเพื่อดูดสี (Esc = ยกเลิก)", "Click the image to pick a color (Esc = cancel)");
     public static string PickerOk => T("ตกลง", "OK");
     public static string PickerCancel => T("ยกเลิก", "Cancel");

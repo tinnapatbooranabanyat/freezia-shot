@@ -31,6 +31,15 @@
             <CheckBox x:Name="FillToggle" Style="{StaticResource ToggleSwitch}" Margin="8,0,0,0" VerticalAlignment="Center"
                       Click="OnFillToggle" />
 
+            <!-- eyedropper: pick the active (stroke / fill) color from the image without opening the picker -->
+            <ToggleButton x:Name="PipetteButton" Style="{StaticResource IconButton}" Margin="8,0,0,0" VerticalAlignment="Center"
+                          Click="OnPipetteClick">
+                <Path Width="17" Height="17" Stretch="Uniform"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.6"
+                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M14.5,2.5 C15.6,1.4 17.4,1.4 18.5,2.5 C19.6,3.6 19.6,5.4 18.5,6.5 L16,9 L11,4 Z M12.5,5.5 L4,14 L3,18 L7,17 L15.5,8.5" />
+            </ToggleButton>
+
             <Border Style="{StaticResource ToolSeparator}" Margin="12,6" />
             <WrapPanel x:Name="PresetPanel" Width="96" VerticalAlignment="Center" />
 

@@ -39,6 +39,15 @@ public partial class StyleBar : UserControl
     private Color _pickerOriginalColor;
     private bool _pickerOriginalFillOn;
     private DateTime _pickerClosedAt;
+    private bool _adding;           // opened with "+": OK also saves the color
+    private bool _pickerWasAdding;
+
+    // eyedropper started from the bar (no picker open)
+    private bool _directPick;
+    private bool _eyedropperOn;
+
+    /// <summary>The eyedropper (bar button or picker) was switched on or off.</summary>
+    public event Action? EyedropperChanged;
     private Window? _hostWindow;
 
     public StyleBar()
@@ -50,7 +59,7 @@ public partial class StyleBar : UserControl
         Picker.ColorChanged += c => ApplyPickerColor(c);
         Picker.Committed += OnPickerCommitted;
         Picker.Cancelled += OnPickerCancelled;
-        Picker.EyedropperToggled += on => { if (_surface != null) _surface.CursorOverride = on ? Cursors.Cross : null; };
+        Picker.EyedropperToggled += _ => SyncEyedropper();
         Picker.SaveRequested += SaveColor;
 
         Loaded += (_, _) =>
@@ -67,7 +76,7 @@ public partial class StyleBar : UserControl
     }
 
     public bool IsPickerOpen => PickerPopup.IsOpen;
-    public bool IsEyedropperActive => PickerPopup.IsOpen && Picker.IsEyedropperActive;
+    public bool IsEyedropperActive => _directPick || (PickerPopup.IsOpen && Picker.IsEyedropperActive);
     public bool PickerHasKeyboardFocus => PickerPopup.IsOpen && Picker.IsKeyboardFocusWithin;
 
     public void Attach(EditSurface surface, SettingsService settings)
@@ -89,6 +98,8 @@ public partial class StyleBar : UserControl
     /// <summary>Close the picker the way a click elsewhere does (keeps the color).</summary>
     public void CommitPicker()
     {
+        StopEyedropper();
+        _adding = false; // only OK / Enter adds a color
         if (PickerPopup.IsOpen) Picker.Commit();
     }
 
@@ -103,6 +114,7 @@ public partial class StyleBar : UserControl
         if (_hostWindow != null)
         {
             _hostWindow.PreviewMouseDown -= OnWindowPreviewMouseDown;
+            _hostWindow.PreviewKeyDown -= OnWindowPreviewKeyDown;
             _hostWindow.Deactivated -= OnWindowDeactivated;
             _hostWindow.LocationChanged -= OnWindowMoved;
             _hostWindow.SizeChanged -= OnWindowMoved;
@@ -111,6 +123,7 @@ public partial class StyleBar : UserControl
         if (w != null)
         {
             w.PreviewMouseDown += OnWindowPreviewMouseDown;
+            w.PreviewKeyDown += OnWindowPreviewKeyDown;
             w.Deactivated += OnWindowDeactivated;
             w.LocationChanged += OnWindowMoved;
             w.SizeChanged += OnWindowMoved;
@@ -119,7 +132,15 @@ public partial class StyleBar : UserControl
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
-        if (PickerPopup.IsOpen && !Picker.IsEyedropperActive) Picker.Commit();
+        if (PickerPopup.IsOpen && !Picker.IsEyedropperActive) CommitPicker();
+    }
+
+    /// <summary>Esc stops the eyedropper first (the picker, if open, stays).</summary>
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !IsEyedropperActive) return;
+        StopEyedropper();
+        e.Handled = true;
     }
 
     private void OnWindowMoved(object? sender, EventArgs e) => RepositionPopup();
@@ -133,7 +154,7 @@ public partial class StyleBar : UserControl
         if (Picker.IsMouseOver || IsInside(e.OriginalSource as DependencyObject, Picker)) return;
         if (!Picker.IsEyedropperActive)
         {
-            Picker.Commit();
+            CommitPicker();
             if (_surface?.InputElement?.IsMouseOver == true) e.Handled = true; // the closing click does not draw
         }
     }
@@ -141,19 +162,74 @@ public partial class StyleBar : UserControl
     /// <summary>Pointer press on the surface while the picker is open: eyedropper pick, or close without drawing.</summary>
     private bool OnSurfacePointerDown(Point p)
     {
-        if (!PickerPopup.IsOpen || _surface == null) return false;
-        if (Picker.IsEyedropperActive)
+        if (_surface == null) return false;
+        if (IsEyedropperActive)
         {
             var img = _surface.Source;
             if (p.X >= 0 && p.Y >= 0 && p.X < img.Width && p.Y < img.Height)
-            {
-                Picker.SetRgbKeepAlpha(img.GetPixel((int)p.X, (int)p.Y));
-                Picker.StopEyedropper();
-            }
+                PickColor(img.GetPixel((int)p.X, (int)p.Y));
             return true;
         }
-        Picker.Commit();
+        if (!PickerPopup.IsOpen) return false;
+        CommitPicker();
         return true;
+    }
+
+    // ================================================================ eyedropper
+
+    private void OnPipetteClick(object sender, RoutedEventArgs e) => ToggleEyedropper();
+
+    /// <summary>Switch the eyedropper on / off: for the open picker, or directly for the active color.</summary>
+    public void ToggleEyedropper()
+    {
+        if (IsEyedropperActive) StopEyedropper();
+        else if (PickerPopup.IsOpen) Picker.StartEyedropper();
+        else _directPick = true;
+        SyncEyedropper();
+    }
+
+    public void StopEyedropper()
+    {
+        _directPick = false;
+        if (Picker.IsEyedropperActive) Picker.StopEyedropper();
+        SyncEyedropper();
+    }
+
+    /// <summary>The eyedropper picked a pixel: feed the open picker, or use it as the active color.</summary>
+    public void PickColor(Color c)
+    {
+        bool direct = _directPick;
+        StopEyedropper();
+        if (PickerPopup.IsOpen)
+        {
+            Picker.SetRgbKeepAlpha(c);
+            return;
+        }
+        if (!direct || _surface == null) return;
+        // like the picker: the transparency of the current color is kept
+        c.A = _target == ColorTarget.Stroke ? _surface.StrokeColor.A : _surface.FillColor.A;
+        UseSwatchColor(c);
+        AddRecent(c);
+    }
+
+    private void SyncEyedropper()
+    {
+        bool on = IsEyedropperActive;
+        PipetteButton.IsChecked = on;
+        if (on == _eyedropperOn) return;
+        _eyedropperOn = on;
+        if (on)
+        {
+            PipetteButton.SetResourceReference(BackgroundProperty, "AccentBrush");
+            PipetteButton.SetResourceReference(ForegroundProperty, "AccentForegroundBrush");
+        }
+        else
+        {
+            PipetteButton.ClearValue(BackgroundProperty);
+            PipetteButton.ClearValue(ForegroundProperty);
+        }
+        if (_surface != null) _surface.CursorOverride = on ? Cursors.Cross : null;
+        EyedropperChanged?.Invoke();
     }
 
     private static bool IsInside(DependencyObject? d, DependencyObject ancestor)
@@ -172,6 +248,7 @@ public partial class StyleBar : UserControl
     {
         StrokeTarget.ToolTip = Strings.StrokeColor;
         FillTarget.ToolTip = Strings.FillColor;
+        PipetteButton.ToolTip = Strings.PickerEyedropper + "  (I)";
         FillToggle.Content = Strings.FillEnabled;
         PresetPanel.ToolTip = Strings.PresetColors;
         RecentPanel.ToolTip = Strings.RecentColors;
@@ -179,7 +256,7 @@ public partial class StyleBar : UserControl
         FillCaption.Text = Loc.Language == AppLanguage.English ? "Fill" : "เติม";
         SavedPanel.ToolTip = Strings.SavedColors;
         if (_settings != null) BuildSaved();
-        if (PickerPopup.IsOpen) Picker.SetTitle(_pickerTarget == ColorTarget.Stroke ? Strings.StrokeColor : Strings.FillColor);
+        if (PickerPopup.IsOpen) Picker.SetTitle(PickerTitle);
         UpdateStyleUi();
     }
 
@@ -265,11 +342,9 @@ public partial class StyleBar : UserControl
     {
         if (_settings == null) return;
         SavedPanel.Children.Clear();
-        var add = new Button { Style = (Style)FindResource("AddSwatchButton"), ToolTip = Strings.SaveCurrentColor };
-        add.Click += (_, _) =>
-        {
-            if (_surface != null) SaveColor(_target == ColorTarget.Stroke ? _surface.StrokeColor : _surface.FillColor);
-        };
+        var add = new Button { Style = (Style)FindResource("AddSwatchButton"), ToolTip = Strings.AddColor };
+        // "+": choose the color first (RGB / HEX / eyedropper); OK saves and uses it
+        add.Click += (_, _) => OpenPicker(_target, adding: true);
         SavedPanel.Children.Add(add);
         foreach (var hex in _settings.Current.Editor.SavedColors)
             if (ColorUtil.TryParse(hex, out var c)) SavedPanel.Children.Add(MakeSwatch(c, removable: true));
@@ -339,26 +414,31 @@ public partial class StyleBar : UserControl
 
     private void OnFillTargetClick(object sender, RoutedEventArgs e) => OpenPicker(ColorTarget.Fill);
 
-    private void OpenPicker(ColorTarget target)
+    private void OpenPicker(ColorTarget target, bool adding = false)
     {
         if (_surface == null) return;
         _target = target;
         UpdateStyleUi();
         // The window-level mouse-down just committed a previous picker: a click on the same
         // target button should close it rather than reopen.
-        if ((DateTime.Now - _pickerClosedAt).TotalMilliseconds < 300 && _pickerTarget == target) return;
+        if ((DateTime.Now - _pickerClosedAt).TotalMilliseconds < 300 && _pickerTarget == target && _pickerWasAdding == adding) return;
 
+        StopEyedropper();
+        _adding = _pickerWasAdding = adding;
         _surface.BeginColorPreview();
         _pickerTarget = target;
         _pickerOriginalColor = target == ColorTarget.Stroke ? _surface.StrokeColor : _surface.FillColor;
         _pickerOriginalFillOn = _surface.FillOn;
 
-        PickerPopup.PlacementTarget = target == ColorTarget.Stroke ? StrokeTarget : FillTarget;
-        Picker.Begin(_pickerOriginalColor, target == ColorTarget.Stroke ? Strings.StrokeColor : Strings.FillColor);
+        PickerPopup.PlacementTarget = adding ? SavedPanel : target == ColorTarget.Stroke ? StrokeTarget : FillTarget;
+        Picker.Begin(_pickerOriginalColor, PickerTitle);
         Picker.FitToScreen((FrameworkElement)PickerPopup.PlacementTarget);
         PickerPopup.IsOpen = true;
         Dispatcher.BeginInvoke(() => Picker.OkButton.Focus(), DispatcherPriority.Input);
     }
+
+    private string PickerTitle => _pickerWasAdding ? Strings.AddColor
+        : _pickerTarget == ColorTarget.Stroke ? Strings.StrokeColor : Strings.FillColor;
 
     private void RepositionPopup()
     {
@@ -375,7 +455,8 @@ public partial class StyleBar : UserControl
     {
         ApplyPickerColor(c);
         _surface?.CommitColorPreview();
-        if (c != _pickerOriginalColor) AddRecent(c);
+        if (_adding) SaveColor(c);
+        else if (c != _pickerOriginalColor) AddRecent(c);
         ClosePicker();
     }
 
@@ -388,6 +469,7 @@ public partial class StyleBar : UserControl
     private void ClosePicker()
     {
         PickerPopup.IsOpen = false;
+        _adding = false;
         _pickerClosedAt = DateTime.Now;
         if (_surface != null)
         {
